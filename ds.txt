@@ -1,0 +1,7 @@
+
+------ This store all offset of each words with documentIds ------
+unordered_map<string, unordered_map<uint32_t, vector<uint64_t>>> queryIndex;
+
+
+------ This stores in which documents query words occurs ------
+unordered_set<uint32_t> documentSet;

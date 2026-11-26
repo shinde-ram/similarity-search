@@ -1,0 +1,271 @@
+# **Final Project Architecture – PDF-Based Document Similarity Search**
+
+We'll use **C++ + Poppler + ICU + your existing inverted-index and candidate-selection algorithm**.
+
+The main design principle is:
+
+**Store word positions in the inverted index, perform candidate selection using only the index, and access the original PDF only when retrieving the final result.**
+
+## **1. Technology stack**
+
+| Technology         | Responsibility                              |
+| ------------------ | ------------------------------------------- |
+| C++                | Main implementation                         |
+| Poppler            | PDF text extraction                         |
+| ICU                | Unicode-aware word tokenization             |
+| Binary files       | Inverted index and metadata storage         |
+| Existing algorithm | Candidate generation, selection and ranking |
+
+## **2. Indexing phase**
+
+This phase runs when you add PDF documents to your corpus.
+
+**1. Read PDF documents**
+
+Get document ID and filename
+
+**2. Extract text page by page**
+
+Using Poppler
+
+**3. Tokenize extracted text**
+
+Using ICU BreakIterator
+
+**4. Assign global word numbers**
+
+Continuous numbering across PDF pages
+
+**5. Build inverted index**
+
+Word → Document ID → Word positions
+
+**6. Store metadata**
+
+Document information + page boundaries
+
+### **Example of word numbering**
+
+Suppose `document1.pdf` contains:
+
+**Page 1**
+
+```
+Machine learning is a field of artificial intelligence.
+```
+
+**Page 2**
+
+```
+Machine learning algorithms learn from data.
+```
+
+After tokenization:
+
+| Word         | Global position | Page |
+| ------------ | --------------- | ---- |
+| Machine      | 0               | 1    |
+| learning     | 1               | 1    |
+| is           | 2               | 1    |
+| a            | 3               | 1    |
+| field        | 4               | 1    |
+| of           | 5               | 1    |
+| artificial   | 6               | 1    |
+| intelligence | 7               | 1    |
+| Machine      | 8               | 2    |
+| learning     | 9               | 2    |
+| algorithms   | 10              | 2    |
+| learn        | 11              | 2    |
+| from         | 12              | 2    |
+| data         | 13              | 2    |
+
+Word numbering never resets between pages of the same document.
+
+## **3. Storage design**
+
+We will maintain three types of storage.
+
+**A. Inverted index**
+
+```
+invertedIndex/
+    machine
+    learning
+    algorithms
+    artificial
+    intelligence
+```
+
+Example:
+
+```
+machine:
+    documentID 0 -> [0, 8]
+
+learning:
+    documentID 0 -> [1, 9]
+
+algorithms:
+    documentID 0 -> [10]
+```
+
+You can preserve your existing binary storage format, changing the position representation from byte offsets to word positions.
+
+**B. Document metadata**
+
+```
+documents.bin
+```
+
+Stores:
+
+```
+documentID -> documentName
+```
+
+**C. Page metadata**
+
+```
+pages.bin
+```
+
+Stores:
+
+```
+struct PageMetadata {
+    uint32_t pageNumber;
+    uint64_t firstWordNumber;
+    uint64_t wordCount;
+};
+```
+
+Maintain this information separately for each document.
+
+Example:
+
+| Document ID | Page | First word | Word count |
+| ----------- | ---- | ---------- | ---------- |
+| 0           | 1    | 0          | 8          |
+| 0           | 2    | 8          | 6          |
+| 0           | 3    | 14         | 12         |
+| 1           | 1    | 0          | 25         |
+
+Notice that word numbering starts from zero for each new document.
+
+## **4. Searching phase**
+
+This phase does not require reading the original PDFs.
+
+**1. User enters query**
+
+**2. ICU tokenization**
+
+**3. Retrieve posting lists**
+
+Read corresponding inverted-index files
+
+**4. Generate candidate segments**
+
+**5. Candidate selection**
+
+Coverage, distance, sequence and existing algorithm
+
+**6. Select and rank best candidates**
+
+Document ID + start word + end word
+
+At this stage, all candidate-selection operations use the inverted index.
+
+## **5. Result retrieval phase**
+
+Now we access the original PDF.
+
+For each selected candidate:
+
+1. Get its document ID.
+2. Get its starting and ending word numbers.
+3. Find the corresponding page using page metadata.
+4. Open the original PDF using Poppler.
+5. Extract the relevant page or pages.
+6. Tokenize the extracted text using ICU.
+7. Reconstruct the matching segment.
+8. Return the result.
+
+Example output:
+
+**Search result**
+
+Match found
+
+**Document:** document1.pdf
+
+**Page:** 2
+
+**Matching segment:**
+
+"Machine learning algorithms learn from data."
+
+## **6. Final project directory structure**
+
+```
+DocumentSearch/
+│
+├── inputCorpus/
+│   ├── document1.pdf
+│   ├── document2.pdf
+│   └── document3.pdf
+│
+├── invertedIndex/
+│   ├── machine
+│   ├── learning
+│   └── algorithms
+│
+├── metadata/
+│   ├── documents.bin
+│   └── pages.bin
+│
+├── src/
+│   ├── pdfExtractor.cpp
+│   ├── tokenizer.cpp
+│   ├── indexBuilder.cpp
+│   ├── search.cpp
+│   ├── candidateSelection.cpp
+│   └── resultRetriever.cpp
+│
+└── main.cpp
+```
+
+## **7. Important implementation decisions**
+
+Let's keep these fixed:
+
+| Decision                | Our design                              |
+| ----------------------- | --------------------------------------- |
+| PDF extraction          | Poppler                                 |
+| Tokenization            | ICU                                     |
+| Position representation | Global word numbers per document        |
+| Inverted index          | Existing binary format                  |
+| Candidate selection     | Existing algorithm                      |
+| Chunk text storage      | No duplicated chunk text                |
+| Page tracking           | First word number + word count per page |
+| Final text retrieval    | Read original PDF only after ranking    |
+
+Architecture agreed
+
+**One technical precaution:** Global word positions must use the exact same tokenization rules during indexing and retrieval. Also, page metadata should account for pages containing no extractable words.
+
+## **8. Suggested implementation order**
+
+I recommend implementing in this order:
+
+1. Create a C++ PDF extractor using Poppler.
+2. Extract text page by page.
+3. Integrate your existing ICU tokenizer.
+4. Implement global word numbering and page metadata.
+5. Adapt your existing inverted index to store word positions.
+6. Integrate your existing candidate-selection algorithm.
+7. Implement final PDF page and matching-text retrieval.
+
+This keeps the changes isolated and makes debugging easier.
+
+**We'll use this architecture as the baseline for the rest of the project.**
